@@ -5,26 +5,33 @@ import { EpisodeProvider } from './contexts/EpisodeContext';
 import { EncounterProvider } from './contexts/EncounterContext';
 import { NavigationProvider } from './contexts/NavigationContext';
 import { NotificationProvider } from './components/common/Notification';
+import { StorageManager } from './utils/storage';
+import { DemoProvider } from './components/demo/DemoContext';
+import DemoLauncher from './components/demo/DemoLauncher';
 
 // Import components
 import DoctorDashboard from './components/Dashboard/DoctorDashboard';
 import PatientList from './components/PatientManagement/PatientList';
 import PatientDashboard from './components/Dashboard/PatientDashboard';
 import EpisodeWorkspace from './components/Episode/EpisodeWorkspace';
-import LandingPage from './components/LandingPage/LandingPage';
 import Schedule from './components/Schedule/Schedule';
 import Reports from './components/Reports/Reports';
 import Profile from './components/Profile/Profile';
 import NotificationsPage from './components/Notifications/NotificationsPage';
 
 function AppProviders({ children }) {
+  // Keep the public demo deterministic even when a visitor has stale local data.
+  StorageManager.initializeWithSampleData();
+
   return (
     <NotificationProvider>
       <NavigationProvider>
         <PatientProvider>
           <EpisodeProvider>
             <EncounterProvider>
-              {children}
+              <DemoProvider>
+                {children}
+              </DemoProvider>
             </EncounterProvider>
           </EpisodeProvider>
         </PatientProvider>
@@ -36,49 +43,36 @@ function AppProviders({ children }) {
 function App() {
   return (
     <Router>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/dashboard" element={
-          <AppProviders>
+      <AppProviders>
+        <DemoLauncher />
+        <Routes>
+          <Route path="/" element={<DoctorDashboard />} />
+          <Route path="/dashboard" element={
             <DoctorDashboard />
-          </AppProviders>
-        } />
-        <Route path="/patients" element={
-          <AppProviders>
+          } />
+          <Route path="/patients" element={
             <PatientList />
-          </AppProviders>
-        } />
-        <Route path="/patient/:patientId" element={
-          <AppProviders>
+          } />
+          <Route path="/patient/:patientId" element={
             <PatientDashboard />
-          </AppProviders>
-        } />
-        <Route path="/patient/:patientId/episode/:episodeId" element={
-          <AppProviders>
+          } />
+          <Route path="/patient/:patientId/episode/:episodeId" element={
             <EpisodeWorkspace />
-          </AppProviders>
-        } />
-        <Route path="/schedule" element={
-          <AppProviders>
+          } />
+          <Route path="/schedule" element={
             <Schedule />
-          </AppProviders>
-        } />
-        <Route path="/reports" element={
-          <AppProviders>
+          } />
+          <Route path="/reports" element={
             <Reports />
-          </AppProviders>
-        } />
-        <Route path="/profile" element={
-          <AppProviders>
+          } />
+          <Route path="/profile" element={
             <Profile />
-          </AppProviders>
-        } />
-        <Route path="/notifications" element={
-          <AppProviders>
+          } />
+          <Route path="/notifications" element={
             <NotificationsPage />
-          </AppProviders>
-        } />
-      </Routes>
+          } />
+        </Routes>
+      </AppProviders>
     </Router>
   );
 }

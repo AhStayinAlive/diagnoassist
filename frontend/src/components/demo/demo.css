@@ -1,0 +1,41 @@
+/* The guided demo renders its own coach card, so hide Driver.js's popover — we use
+   Driver.js purely for the dimmed backdrop + spotlight cutout. */
+.da-demo-hidden-popover {
+  display: none !important;
+}
+
+/* We never rely on overlay clicks (allowClose is false), and the full-screen overlay
+   (svg + its path) would otherwise intercept clicks meant for our coach card or the
+   spotlighted element — including after that element grows (e.g. the voice preview).
+   Make the whole overlay non-interactive so it dims visually but never blocks. */
+.driver-overlay,
+.driver-overlay * {
+  pointer-events: none !important;
+}
+
+/* Driver.js disables page interaction with `.driver-active * { pointer-events: none }`
+   and only re-enables its own "active element". Our coach card lives outside that, so
+   re-enable it (and its buttons) explicitly, or none of its controls are clickable. */
+.da-demo-card,
+.da-demo-card * {
+  pointer-events: auto !important;
+}
+
+/* Soften the spotlight ring to match the product's rounded, brandy look. */
+.driver-active-element {
+  border-radius: 12px;
+}
+
+/* Opacity-only so it never fights the card's own centering transform. */
+@keyframes da-demo-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.da-demo-card {
+  animation: da-demo-fade 0.24s ease-out;
+}

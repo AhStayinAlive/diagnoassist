@@ -3,21 +3,100 @@ import {
   MessageSquare, Send, X, Sparkles, ChevronDown, ChevronUp, 
   HelpCircle, Brain, FileText, AlertCircle,
   Maximize2, Minimize2, Mic, MicOff, Lightbulb,
-  Paperclip, File, Image as ImageIcon, Copy, GripVertical
+  Paperclip, File, Image as ImageIcon, Copy, FlaskConical
 } from 'lucide-react';
 import '../SOAP/animations.css';
+import { API_BASE_URL, getAiMode } from '../../config';
+import { onDemo, DEMO_EVENTS } from '../demo/demoEvents';
 
 // Global chat history stored in memory (not localStorage for prototype)
 // Store history per encounter
 let globalChatHistories = {};
-let globalChatStates = {}; // Store open/closed state per encounter
+
+// This public demo runs without an AI key, so free-text chat has nothing to answer
+// with. Rather than a dead input box, we offer a small set of preset questions for
+// the seeded encounter (John Smith, persistent cough and fever) with written-out
+// answers. Every one of these is rendered with a "Sample answer" badge: they are
+// pre-written clinical text, not model output, and the UI never implies otherwise.
+const PRESET_QUESTIONS = [
+  {
+    label: 'Differential?',
+    question: 'What is the differential for a persistent cough with fever?',
+    answer: `For a persistent cough with fever, the working differential is:
+
+• Community-acquired pneumonia. Fever, productive cough, focal crackles or bronchial breathing. The one to exclude first because it changes management.
+• Acute bronchitis. Very common, usually viral, cough often outlasts the fever by weeks.
+• Influenza or another viral URI. Abrupt onset, myalgia, sore throat.
+• Pulmonary tuberculosis. Worth raising early in an endemic setting, or with cough beyond two weeks plus night sweats or weight loss.
+• COVID-19. Overlaps with all of the above, so test rather than guess.
+
+Less likely here, but do not miss: pulmonary embolism with infarct, and heart failure presenting as cough.`,
+  },
+  {
+    label: 'Red flags',
+    question: 'Which red flags should I rule out before he goes home?',
+    answer: `Check these before discharge:
+
+• Vitals: respiratory rate over 30, oxygen saturation under 92% on room air, systolic BP under 90, or heart rate over 120.
+• Confusion or new drowsiness, which is the C in CURB-65 and a common miss.
+• Haemoptysis, pleuritic chest pain, or unilateral leg swelling, which move pulmonary embolism up the list.
+• Cough lasting more than two weeks with night sweats or weight loss, which warrants TB workup.
+• Immunosuppression, poorly controlled diabetes, or age over 65, all of which lower the threshold for admission.
+
+Any of these makes outpatient management the wrong default.`,
+  },
+  {
+    label: 'What to order',
+    question: 'What tests would you order for this presentation?',
+    answer: `A reasonable first pass:
+
+• Chest X-ray, posteroanterior and lateral. This is the test that separates pneumonia from bronchitis, and it drives the antibiotic decision.
+• CBC with differential, to look for a neutrophilic shift.
+• Pulse oximetry, documented on room air.
+• Sputum Gram stain and culture if the cough is productive and admission is likely.
+• Rapid antigen or PCR for influenza and COVID-19 during the season.
+• Sputum AFB or GeneXpert if the cough has run beyond two weeks or TB risk is present.
+
+Skip routine blood cultures in mild outpatient disease. They rarely change management.`,
+  },
+  {
+    label: 'Treatment plan',
+    question: 'Draft a treatment plan for outpatient community-acquired pneumonia.',
+    answer: `Outpatient plan for a previously healthy adult with no recent antibiotics:
+
+• Amoxicillin 1 g three times daily for five days, or doxycycline 100 mg twice daily if there is a penicillin allergy.
+• Paracetamol 500 to 1000 mg every six hours as needed for fever and pain.
+• Fluids and rest. Advise that cough can persist for two to three weeks after the fever settles.
+• Review in 48 to 72 hours, sooner if worse. Expect fever to break by then.
+• Return immediately for breathlessness at rest, chest pain, confusion, or coughing up blood.
+
+Adjust for comorbidity, local resistance patterns, and your own formulary. Confirm against current national guidance before prescribing.`,
+  },
+  {
+    label: 'ICD-10 coding',
+    question: 'How would this be coded in ICD-10?',
+    answer: `The likely candidates, depending on what the workup confirms:
+
+• J18.9 Pneumonia, unspecified organism. The usual code when the X-ray confirms an infiltrate but no organism is identified.
+• J20.9 Acute bronchitis, unspecified. Use when the chest film is clear.
+• R05.3 Chronic cough, plus R50.9 Fever, unspecified. Symptom codes for when nothing is confirmed yet.
+• J11.1 Influenza with other respiratory manifestations, virus not identified.
+
+Code the confirmed diagnosis where you have one, and symptom codes only while it is still undifferentiated. The ICD-10 search in the Assessment section runs against a real bundled database, so you can look any of these up directly.`,
+  },
+];
+
+const NO_KEY_REPLY = `This public demo runs without an AI key, so I cannot answer free text live.
+
+Pick one of the sample questions above and I will show you a full worked answer for this case. In production this box takes anything you want to ask about the chart, and the answers come from the model with the full encounter as context.`;
 
 const AIAssistant = ({ 
   episode, 
   currentSection,
   onInsightApply,
   className = "",
-  encounterId // Add encounterId to track chat per encounter
+  encounterId, // Add encounterId to track chat per encounter
+  dataTour
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -26,8 +105,8 @@ const AIAssistant = ({
   const [inputMessage, setInputMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [activeTab, setActiveTab] = useState('chat');
+  const [liveAvailable, setLiveAvailable] = useState(false);
   const [recommendations, setRecommendations] = useState([]);
-  const [clinicalInsights] = useState({ insights: [], redFlags: [] });
   
   // Resizing states
   const [customSize, setCustomSize] = useState({ width: 400, height: 600 }); 
@@ -49,6 +128,35 @@ const AIAssistant = ({
   const recognitionRef = useRef(null);
   const chatContainerRef = useRef(null);
   const previousEncounterIdRef = useRef(null);
+
+  // Let the guided demo open the assistant panel for its "AI insight" chapter.
+  useEffect(() => onDemo(DEMO_EVENTS.OPEN_ASSISTANT, () => {
+    setIsOpen(true);
+    setIsMinimized(false);
+  }), []);
+
+  // ...and close it again as soon as the demo moves on. The panel is a large
+  // bottom-right overlay, so left open it covers whatever the next chapter is
+  // trying to show (the diagnoses block, the ranked differential).
+  useEffect(() => onDemo(DEMO_EVENTS.CLOSE_ASSISTANT, () => {
+    setIsOpen(false);
+    setIsExpanded(false);
+  }), []);
+
+  // Free-text chat needs a server-side AI key. Ask once whether this deployment has
+  // one; when it does not, we answer from the preset library instead of pretending.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_BASE_URL}/ai/status`)
+      .then((r) => r.json())
+      .then((s) => {
+        if (!cancelled) setLiveAvailable(Boolean(s.live_available));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const getContextualGreeting = useCallback(() => {
     const section = currentSection || 'general';
@@ -279,96 +387,71 @@ const AIAssistant = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const handleSendMessage = async () => {
-    if (!inputMessage.trim() && attachedFiles.length === 0) return;
-    
-    const userMessage = {
+  // Live model call. Only used when the backend reports a key is configured;
+  // returns null on any failure so the caller can fall back to the honest reply.
+  const generateIntelligentResponse = async (message) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, message_history: messages, mode: getAiMode() })
+      });
+      if (!response.ok) return null;
+      const res = await response.json();
+      if (res.success && res.mode === 'live') return res.message?.response || null;
+    } catch {
+      /* offline or backend asleep — fall through to the preset reply */
+    }
+    return null;
+  };
+
+  // One path for both the preset chips and the text box. A preset carries its own
+  // written answer; free text only reaches the model when a key exists.
+  const sendMessage = async (text, presetAnswer = null) => {
+    const trimmed = (text || '').trim();
+    if (!trimmed && attachedFiles.length === 0) return;
+
+    setMessages(prev => [...prev, {
       id: Date.now(),
       type: 'user',
-      content: inputMessage,
+      content: trimmed,
       files: attachedFiles,
       timestamp: new Date()
-    };
-    
-    setMessages(prev => [...prev, userMessage]);
+    }]);
     setInputMessage('');
     setAttachedFiles([]);
     setIsTyping(true);
-    
+
     // Reset textarea height
     if (inputRef.current) {
       inputRef.current.style.height = '40px';
     }
-    
-    // Process the message and generate response
-    const response = await processUserMessage(inputMessage, attachedFiles);
-    
+
+    let reply = presetAnswer;
+    let kind = presetAnswer ? 'preset' : 'unavailable';
+    if (!reply && liveAvailable) {
+      const live = await generateIntelligentResponse(trimmed);
+      if (live) {
+        reply = live;
+        kind = 'live';
+      }
+    }
+    if (!reply) reply = NO_KEY_REPLY;
+
     setTimeout(() => {
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
         type: 'ai',
-        content: response.content,
-        actions: response.actions,
+        content: reply,
+        kind,
+        actions: [],
         timestamp: new Date()
       }]);
       setIsTyping(false);
-    }, 1000);
+    }, 600);
   };
-  const processUserMessage = async (message, files) => {
-    const lowerMessage = message.toLowerCase();
-    
-    // Check if files were uploaded
-    if (files && files.length > 0) {
-      const fileTypes = files.map(f => f.type);
-      if (fileTypes.some(t => t.startsWith('image/'))) {
-        return {
-          content: "I've received the image(s). Based on what I can see, here are my observations:\n\n• Consider documenting visible findings in the objective section\n• Compare with previous images if available\n• Note any changes in appearance or measurements",
-          actions: [
-            { label: "Add to Objective Findings", value: "add_image_findings" },
-            { label: "Request Specialist Opinion", value: "specialist_consult" }
-          ]
-        };
-      } else if (fileTypes.some(t => t.includes('pdf'))) {
-        return {
-          content: "I've received the document(s). These appear to be medical records or test results. Key points to consider:\n\n• Review for relevant past medical history\n• Note any abnormal findings\n• Compare with current presentation",
-          actions: [
-            { label: "Summarize Key Findings", value: "summarize_docs" },
-            { label: "Add to Medical History", value: "add_to_history" }
-          ]
-        };
-      }
-    }
-    
-    // Context-aware responses based on current section
-    if (currentSection === 'subjective') {
-      if (lowerMessage.includes('question') || lowerMessage.includes('ask')) {
-        return {
-          content: "Here are some relevant questions you might ask:",
-          actions: [
-            { label: "Review of Systems", value: "ros_template" },
-            { label: "Pain Assessment", value: "pain_opqrst" },
-            { label: "Social History", value: "social_history" }
-          ]
-        };
-      }
-    }
-    
-    // Default intelligent response
-    return {
-      content: generateIntelligentResponse(),
-      actions: []
-    };
-  };
-  const generateIntelligentResponse = () => {
-    const responses = [
-      "Based on the clinical presentation, I suggest considering additional history about onset, duration, and associated symptoms.",
-      "The symptoms described align with several possible conditions. Would you like me to help generate a differential diagnosis?",
-      "For this presentation, evidence-based guidelines recommend the following diagnostic approach...",
-      "I can help you document this finding. Which section would you like to add it to?"
-    ];
-    
-    return responses[Math.floor(Math.random() * responses.length)];
-  };
+
+  const handleSendMessage = () => sendMessage(inputMessage);
 
   const handleQuickAction = (action) => {
     switch (action) {
@@ -540,6 +623,7 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
       {/* Floating AI Assistant Button */}
       {!isOpen && (
         <button
+          data-tour={dataTour}
           onClick={() => setIsOpen(true)}
           className={`fixed bottom-6 right-6 p-4 bg-gradient-to-br from-blue-600 via-purple-600 to-pink-600 text-white rounded-full shadow-lg hover:shadow-2xl transform hover:scale-110 transition-all duration-300 z-40 group ${className}`}
           title="AI Clinical Assistant"
@@ -553,7 +637,8 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
 
       {/* AI Assistant Panel */}
       {isOpen && (
-        <div 
+        <div
+          data-demo="ai-panel"
           className={`${getAssistantStyles()} ${getContentHeight()} transition-all duration-300 ${className} ${isResizing ? 'transition-none select-none' : ''} flex flex-col`}
           style={!isExpanded ? { width: `${customSize.width}px`, height: isMinimized ? '56px' : `${customSize.height}px` } : {}}
         >          {/* Enhanced Resize Handles with visual feedback */}
@@ -689,8 +774,14 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
                             message.type === 'user'
                               ? 'bg-gradient-to-br from-blue-600 to-blue-700 text-white rounded-2xl rounded-br-md shadow-lg'
                               : 'bg-white text-gray-800 rounded-2xl rounded-bl-md shadow-md border border-gray-100'
-                          } px-4 py-3 transform transition-all hover:scale-[1.02] relative group`}>                            <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
-                            
+                          } px-4 py-3 transform transition-all hover:scale-[1.02] relative group`}>
+                            {message.kind === 'preset' && (
+                              <div className="mb-2 inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                <FlaskConical className="w-3 h-3" /> Sample answer, written for this demo
+                              </div>
+                            )}
+                            <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+
                             {/* Timestamp and Copy button container */}
                             <div className={`flex items-center justify-between mt-2`}>
                               <div className={`text-xs ${message.type === 'user' ? 'text-blue-100' : 'text-gray-400'}`}>
@@ -787,6 +878,29 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
                       </div>
                     )}
 
+                    {/* Preset questions. This demo has no AI key, so these are the
+                        working path: each carries a pre-written answer for the case. */}
+                    {!liveAvailable && (
+                      <div className="border-t border-gray-200 bg-amber-50/60 px-3 py-2.5 flex-shrink-0">
+                        <p className="text-[11px] leading-snug text-amber-900">
+                          <span className="font-semibold">No AI key in this demo.</span>{' '}
+                          Free-text chat needs one. In production you can ask anything about the chart. For now, pick a question:
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {PRESET_QUESTIONS.map(preset => (
+                            <button
+                              key={preset.label}
+                              onClick={() => sendMessage(preset.question, preset.answer)}
+                              title={preset.question}
+                              className="rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:border-amber-400 hover:bg-amber-100"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Input Area - Fixed height */}
                     <div className="border-t border-gray-200 bg-gradient-to-b from-gray-50 to-white p-3 flex-shrink-0">
                       <div className="space-y-2">
@@ -809,7 +923,13 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
                                 handleSendMessage();
                               }
                             }}
-                            placeholder={isListening ? "Listening..." : "Ask me anything..."}
+                            placeholder={
+                              isListening
+                                ? "Listening..."
+                                : liveAvailable
+                                  ? "Ask me anything..."
+                                  : "Free text needs an AI key. Pick a question above."
+                            }
                             className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none transition-all duration-200 hover:border-gray-400 overflow-y-auto"
                             style={{ 
                               minHeight: '40px',

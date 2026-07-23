@@ -1,41 +1,58 @@
 # DiagnoAssist
 
-An AI-powered medical diagnosis assistant that enhances doctors' workflows and helps them diagnose patients more effectively.
+An AI clinical documentation assistant that helps doctors capture encounters and
+work through differentials faster: ICD-10 code search, an AI clinical-assistant
+chat, and voice → structured SOAP-note dictation.
 
-## Getting Started
+> **Demo integration branch (`integration/deployable-demo`).** The original team
+> project split its backend across several branches that never converged into one
+> runnable app. This branch integrates them into a single deployable demo.
+> See [`DEPLOY.md`](./DEPLOY.md). **Demo only — not a medical device; no real
+> patient data.**
 
-This project consists of two main components:
+## Architecture
 
-- **Frontend** (`frontend/`) - React-based user interface
-- **Backend** (`backend/`) - FastAPI server (to be implemented)
+| Part | Path | Notes |
+|---|---|---|
+| Frontend | `frontend/` | React + Vite. `VITE_API_URL` points at the backend. |
+| ICD-10 API | `clinical_api/` | FastAPI + SQLite. Self-contained, no API key, free. |
+| AI API | `ai_backend/` | `/chat` + `/transcribe`. Hybrid: live Gemini or free sample. |
+| Entrypoint | `main.py` | One FastAPI app mounting both (`uvicorn main:app`). |
 
-To set up each component, refer to the respective README files in their directories:
-- [Frontend Setup](./frontend/README.md)
-- Backend Setup (coming soon)
+The original key-only AI implementation is preserved at `backend/app/routes/` for
+attribution/history; `ai_backend/` wraps that behaviour with a sample-mode
+fallback and a daily rate cap so a public demo runs for free and can't be abused.
 
-## Features
+## Run locally
 
-- **Patient Information Management** - Comprehensive data collection with medical history tracking
-- **Dynamic Clinical Assessment** - AI-powered adaptive questioning based on chief complaint
-- **Physical Examination** - Vital signs recording and physical measurements
-- **AI Diagnostic Analysis** - Differential diagnosis generation with probability scoring
-- **Laboratory Tests & Results** - Test ordering, result entry, and interpretation
-- **Final Diagnosis & Treatment** - Refined diagnosis with AI-generated treatment recommendations
+```bash
+# backend  (http://localhost:8000)
+python -m venv .venv && . .venv/Scripts/activate   # Windows Git Bash
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
 
-## TODO
+# frontend (http://localhost:5173)
+cd frontend && npm install
+echo "VITE_API_URL=http://localhost:8000" > .env.local
+npm run dev
+```
 
-- Backend implementation
-- Real AI model integration for diagnosis
-- PDF export and EHR system integration
-- Patient history database
+Without a `GEMINI_API_KEY` the AI endpoints return realistic **sample** responses
+(free, fully clickable). Set `GEMINI_API_KEY` (free-tier key from
+https://aistudio.google.com/apikey) to enable **live** AI, capped by `AI_DAILY_CAP`.
 
-## Notes for Backend Integration
+## Endpoints
 
-The frontend is designed to work with a FastAPI backend. Key API endpoints needed:
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/health` | Health check |
+| GET | `/api/icd10?q=…` | ICD-10 code search |
+| POST | `/chat` | Clinical-assistant chat (live/sample) |
+| POST | `/transcribe` | Audio → structured SOAP note (live/sample) |
+| GET | `/ai/status` | AI mode + remaining live calls (drives the UI toggle) |
 
-- `POST /api/patients` - Create new patient
-- `POST /api/clinical-assessment/questions` - Get dynamic questions
-- `POST /api/diagnosis/analyze` - Generate differential diagnoses
-- `POST /api/diagnosis/refine` - Refine diagnosis with test results
-- `POST /api/treatment/plan` - Generate treatment recommendations
-- `GET/POST /api/patients/{id}/records` - Patient record management
+## Attribution
+
+DiagnoAssist is a team project I led. Rehosted with the team's consent, full git
+history and authorship intact. This branch is an integration + deployment layer on
+top of their work.

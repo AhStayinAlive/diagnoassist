@@ -5,6 +5,8 @@ import {
   ChevronRight, AlertCircle, Clock, ChevronDown, ChevronUp,
   Activity, CheckCircle
 } from 'lucide-react';
+import { API_BASE_URL, getAiMode } from '../../../config';
+import { emitDemo, onDemo, DEMO_EVENTS } from '../../demo/demoEvents';
 
 const UnifiedVoiceInput = ({ 
   // encounter,  // Not used currently
@@ -24,66 +26,28 @@ const UnifiedVoiceInput = ({
   
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordingTimerRef = useRef(null);
+  const speechTranscriptRef = useRef('');
+  const shouldProcessSpeechRef = useRef(false);
+  // When the guided demo drives the voice chapter, expand the widget and prefer the
+  // real, keyless browser speech-to-text so the viewer sees their own words appear.
+  const demoActiveRef = useRef(false);
 
   useEffect(() => {
-    // Check for browser support
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-      setError('Speech recognition is not supported in your browser.');
-      return;
-    }
-
-    // Initialize speech recognition
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-    
-    recognition.onresult = (event) => {
-      let interim = '';
-      let final = '';
-      
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          final += result[0].transcript + ' ';
-        } else {
-          interim += result[0].transcript;
-        }
-      }      
-      console.log('Recognition result - Final:', final, 'Interim:', interim); // Debug log
-      
-      if (final) {
-        setTranscript(prev => prev + final);
-      }
-      setInterimTranscript(interim);
-    };
-    
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error:', event.error);
-      setError(`Recognition error: ${event.error}`);
-      stopRecording();
-    };
-    
-    recognition.onend = () => {
-      if (isRecording) {
-        // Restart if still recording
-        recognition.start();
-      }
-    };
-    
-    recognitionRef.current = recognition;
-    
+    const offExpand = onDemo(DEMO_EVENTS.EXPAND_VOICE, () => {
+      demoActiveRef.current = true;
+      setIsExpanded(true);
+    });
+    const offCollapse = onDemo(DEMO_EVENTS.COLLAPSE_VOICE, () => {
+      demoActiveRef.current = false;
+    });
     return () => {
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
+      offExpand();
+      offCollapse();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRecording]);
+  }, []);
 
   // Timer for recording duration
   useEffect(() => {
@@ -110,80 +74,198 @@ const UnifiedVoiceInput = ({
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
+  useEffect(() => () => {
+    shouldProcessSpeechRef.current = false;
+    recognitionRef.current?.abort?.();
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  const processBackendRecording = async (audioBlob) => {
+    setIsProcessing(true);
+    try {
+      const base64Audio = await blobToBase64(audioBlob);
+      const response = await fetch(`${API_BASE_URL}/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio_data: base64Audio,
+          mode: getAiMode()
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Transcription request failed (${response.status})`);
+      }
+
+      const result = await response.json();
+      if (result.success && result.result) {
+        setProcessedData(result.result);
+      } else {
+        throw new Error('The transcription service returned no note data');
+      }
+    } catch {
+      setError('The recording could not be processed. You can retry or use browser dictation in Sample mode.');
+    } finally {
+      setIsProcessing(false);
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const startBackendRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      throw new Error('Audio recording is not supported in this browser.');
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaStreamRef.current = stream;
+    audioChunksRef.current = [];
+    const mediaRecorder = new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = (event) => {
+      if (event.data.size > 0) audioChunksRef.current.push(event.data);
+    };
+    mediaRecorder.onerror = () => {
+      setIsRecording(false);
+      setError('Recording stopped unexpectedly. Please try again.');
+      stream.getTracks().forEach((track) => track.stop());
+    };
+    mediaRecorder.onstop = () => {
+      setIsRecording(false);
+      const audioBlob = new Blob(audioChunksRef.current, {
+        type: mediaRecorder.mimeType || 'audio/webm'
+      });
+      if (audioBlob.size > 0) processBackendRecording(audioBlob);
+      else {
+        setError('No audio was captured. Please check your microphone and try again.');
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    };
+
+    mediaRecorder.start();
+    mediaRecorderRef.current = mediaRecorder;
+    setIsRecording(true);
+  };
+
+  const startBrowserRecognition = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return false;
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    speechTranscriptRef.current = '';
+    shouldProcessSpeechRef.current = true;
+
+    recognition.onresult = (event) => {
+      let finalText = '';
+      let interimText = '';
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const spokenText = event.results[index][0].transcript;
+        if (event.results[index].isFinal) finalText += `${spokenText} `;
+        else interimText += spokenText;
+      }
+      if (finalText) speechTranscriptRef.current += finalText;
+      setTranscript(speechTranscriptRef.current.trim());
+      setInterimTranscript(interimText);
+      setShowTranscript(true);
+    };
+
+    recognition.onerror = (event) => {
+      shouldProcessSpeechRef.current = false;
+      setIsRecording(false);
+      setInterimTranscript('');
+      const permissionDenied = event.error === 'not-allowed' || event.error === 'service-not-allowed';
+      const noSpeech = event.error === 'no-speech';
+      setError(
+        permissionDenied
+          ? 'Microphone access was denied. Allow microphone access in your browser, then try again.'
+          : noSpeech
+            ? 'No speech was detected. Try again and speak after the recording indicator appears.'
+            : 'Speech recognition stopped unexpectedly. Please try again.'
+      );
+    };
+
+    recognition.onend = () => {
+      const shouldProcess = shouldProcessSpeechRef.current;
+      const finalText = speechTranscriptRef.current.trim();
+      shouldProcessSpeechRef.current = false;
+      recognitionRef.current = null;
+      setIsRecording(false);
+      setInterimTranscript('');
+      if (shouldProcess && finalText) processTranscript(finalText);
+      else if (shouldProcess && !finalText) setError('No speech was captured. Please try again.');
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setIsRecording(true);
+      return true;
+    } catch {
+      shouldProcessSpeechRef.current = false;
+      recognitionRef.current = null;
+      return false;
+    }
+  };
+
   const startRecording = async () => {
     try {
       setError('');
       setTranscript('');
       setInterimTranscript('');
       setProcessedData(null);
-      setIsExpanded(true); // Auto-expand when recording
-      
-      // Start speech recognition
-      if (recognitionRef.current) {
-        recognitionRef.current.start();
-      }
-      
-      // Start audio recording for better quality (optional)
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mediaRecorder = new MediaRecorder(stream);
-        
-        mediaRecorder.ondataavailable = (event) => {
-          audioChunksRef.current.push(event.data);
-        };
-        
-        mediaRecorder.start();
-        mediaRecorderRef.current = mediaRecorder;
-      }
-      
-      setIsRecording(true);
+      setShowTranscript(true);
+      setIsExpanded(true);
+
+      // In the guided demo, always try real browser dictation first (keyless, shows
+      // the viewer's own speech); otherwise honour the AI-mode toggle.
+      const shouldUseBackend = !demoActiveRef.current && getAiMode() === 'live';
+      if (!shouldUseBackend && startBrowserRecognition()) return;
+      await startBackendRecording();
     } catch (err) {
-      console.error('Error starting recording:', err);
-      setError('Failed to start recording. Please check microphone permissions.');
+      setIsRecording(false);
+      const permissionDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+      setError(
+        permissionDenied
+          ? 'Microphone access was denied. Allow microphone access in your browser, then try again.'
+          : 'Recording could not start in this browser session. Check your microphone, then try again.'
+      );
     }
   };
+
+  const blobToBase64 = (blob) => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = reader.result.split(',')[1];
+        resolve(base64);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  };
+
   const stopRecording = () => {
-    // Stop speech recognition
-    if (recognitionRef.current) {
+    if (recognitionRef.current && isRecording) {
       recognitionRef.current.stop();
-    }
-    
-    // Stop media recording
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    } else if (mediaRecorderRef.current?.state === 'recording' && isRecording) {
       mediaRecorderRef.current.stop();
-      mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
     }
-    
-    setIsRecording(false);
-    
-    // Process the transcript after a small delay to ensure all text is captured
-    setTimeout(() => {
-      const fullTranscript = transcript + interimTranscript;
-      console.log('Stop recording - Full transcript:', fullTranscript); // Debug log
-      
-      if (fullTranscript.trim()) {
-        processTranscript(fullTranscript);
-      } else {
-        // If no transcript, use sample data for demo
-        console.log('No transcript captured, using sample data'); // Debug log
-        const sampleTranscript = "Patient complains of persistent cough and fever for the past 3 days. Temperature is 101.5 degrees. Blood pressure is 130 over 85. On examination, throat appears red and inflamed. Lungs are clear to auscultation. Assessment is likely viral upper respiratory infection. Plan to prescribe acetaminophen for fever and recommend rest and fluids. Follow up in one week if symptoms persist.";
-        processTranscript(sampleTranscript);
-      }
-    }, 500);
   };
 
   const processTranscript = async (text) => {
     setIsProcessing(true);
-    console.log('Processing transcript:', text); // Debug log
-    
     try {
       // Simulate AI processing - in a real app, this would call an AI API
       await new Promise(resolve => setTimeout(resolve, 2000));
       
       // Extract and organize information for different SOAP sections
       const processed = extractSOAPData(text);
-      console.log('Processed data:', processed); // Debug log
-      
       setProcessedData(processed);
     } catch (err) {
       console.error('Error processing transcript:', err);
@@ -317,7 +399,8 @@ const UnifiedVoiceInput = ({
   const applyToSections = () => {
     if (processedData && onUpdateSections) {
       onUpdateSections(processedData);
-      
+      emitDemo(DEMO_EVENTS.VOICE_APPLIED);
+
       // Clear the processed data after applying
       setProcessedData(null);
       setTranscript('');
@@ -467,13 +550,6 @@ const UnifiedVoiceInput = ({
                 <span className="text-white/70">|</span>
                 <span className="font-mono text-white/90">{formatDuration(recordingDuration)}</span>
               </div>
-              <button
-                onClick={() => setShowTranscript(!showTranscript)}
-                className="text-white/80 hover:text-white text-sm flex items-center space-x-1"
-              >
-                <span>Live transcript</span>
-                {showTranscript ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
             </div>
           </div>
         )}

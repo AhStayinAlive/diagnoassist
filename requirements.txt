@@ -1,0 +1,13 @@
+# DiagnoAssist unified demo backend — reconstructed (the branch shipped an empty file).
+# Verified-minimal: clinical_api uses only FastAPI + stdlib sqlite3; AI uses pydantic-ai.
+
+fastapi==0.115.12
+uvicorn[standard]==0.30.6
+python-dotenv==1.0.1
+python-multipart==0.0.20
+
+# AI (live Gemini) — sample mode works without a key; live mode needs GEMINI_API_KEY.
+# Uses the current `google` provider (google-genai). Versions below are the set
+# verified to resolve + import together on Python 3.12.
+pydantic-ai-slim[google]==2.16.0
+pydantic==2.13.4

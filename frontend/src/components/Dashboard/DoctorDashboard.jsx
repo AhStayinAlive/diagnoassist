@@ -164,7 +164,7 @@ const DoctorDashboard = () => {
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {/* Enhanced Header Section */}
           <div className="mb-8">
-            <div className="glass bg-white/80 rounded-3xl shadow-2xl p-8 border border-white/20 hover-lift">
+            <div data-tour="dashboard" className="glass bg-white/80 rounded-3xl shadow-2xl p-8 border border-white/20 hover-lift">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-6">
                   <div className="relative">
@@ -478,6 +478,7 @@ const DoctorDashboard = () => {
                     recentPatients.map(({ patient, episode, encounter }, index) => (
                       <div
                         key={encounter.id}
+                        data-tour={encounter.id === 'ENC001' ? 'demo-encounter' : undefined}
                         className="p-6 hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-indigo-50/50 transition-all cursor-pointer group animate-fadeIn"
                         style={{ animationDelay: `${index * 0.05}s` }}
                         onClick={() => navigate(`/patient/${patient.id}/episode/${episode.id}`)}

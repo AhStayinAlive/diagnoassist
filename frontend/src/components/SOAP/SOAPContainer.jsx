@@ -10,6 +10,7 @@ import UnifiedVoiceInput from './UnifiedVoice/UnifiedVoiceInput';
 import AutoSaveIndicator from '../common/AutoSaveIndicator';
 import AIAssistant from '../common/AIAssistant';
 import useKeyboardShortcuts from '../../hooks/useKeyboardShortcuts';
+import { emitDemo, DEMO_EVENTS } from '../demo/demoEvents';
 import './animations.css';
 import { 
   ChevronLeft, ChevronRight, MessageSquare, Stethoscope, 
@@ -248,16 +249,40 @@ const SOAPContainer = ({ encounter, episode, patient, onUpdate, onSave, onSign, 
               )}
             </div>
           </div>
+
+          <div
+            data-tour="encounter-lifecycle"
+            className="mb-4 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 to-indigo-50 p-3"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">Encounter lifecycle</p>
+              <span className="rounded-full bg-white px-2 py-1 text-xs font-medium text-blue-700 shadow-sm">One connected record</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center text-xs font-medium text-slate-700 sm:grid-cols-6">
+              {['Intake', 'Assessment', 'Physical exam', 'Diagnosis', 'Labs', 'Treatment'].map((stage, index) => (
+                <div key={stage} className="flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-2 shadow-sm">
+                  <CheckCircle className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>{index + 1}. {stage}</span>
+                </div>
+              ))}
+            </div>
+          </div>
           
           {/* Integrated Voice Input */}
-          <UnifiedVoiceInput 
-            encounter={encounter}
-            onUpdateSections={handleUnifiedVoiceUpdate}
-          />
+          <div data-tour="voice-documentation">
+            <UnifiedVoiceInput
+              encounter={encounter}
+              onUpdateSections={handleUnifiedVoiceUpdate}
+            />
+          </div>
         </div>        
         {/* Modern SOAP Navigation Tabs */}
         <div className="px-6 pb-0">
-          <nav className="flex space-x-4 relative">
+          <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
+            <span className="rounded-full bg-blue-50 px-2 py-1 font-semibold text-blue-700">FHIR R4-aligned</span>
+            Structured SOAP encounter documentation
+          </div>
+          <nav data-tour="soap-navigation" className="flex space-x-4 relative">
             {sections.map((section, idx) => {
               const Icon = section.icon;
               const isActive = currentSection === section.id;
@@ -266,7 +291,11 @@ const SOAPContainer = ({ encounter, episode, patient, onUpdate, onSave, onSign, 
               return (
                 <button
                   key={section.id}
-                  onClick={() => navigateToSection(section.id)}
+                  data-demo={`soap-tab-${section.id}`}
+                  onClick={() => {
+                    navigateToSection(section.id);
+                    emitDemo(DEMO_EVENTS.SOAP_VISITED, section.id);
+                  }}
                   className={`
                     relative group flex items-center px-4 rounded-t-xl transition-all duration-300
                     ${isActive
@@ -396,6 +425,7 @@ const SOAPContainer = ({ encounter, episode, patient, onUpdate, onSave, onSign, 
       
       {/* AI Assistant - Persistent across sections */}
       <AIAssistant
+        dataTour="ai-insight"
         patient={patient}
         episode={episode}
         encounter={encounter}
