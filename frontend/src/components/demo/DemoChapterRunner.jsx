@@ -1,17 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { driver } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import './demo.css';
 import {
-  ArrowLeft, ArrowRight, Check, Loader2, X, Hand, PartyPopper,
+  ArrowLeft, ArrowRight, Check, Loader2, X, Hand, PartyPopper, GripHorizontal,
 } from 'lucide-react';
 import { useNavigation } from '../../contexts/NavigationContext';
 import { useDemo } from './DemoContext';
 import { getChapter, nextChapterId, chapters } from './chapters';
 import { onDemo } from './demoEvents';
 import { API_BASE_URL } from '../../config';
+
+// Card geometry. EDGE keeps the card inside the viewport, CARD_GAP is the breathing
+// room between the spotlight cutout and the card, and FULL_W / MIN_W bound how wide
+// the card may be — it narrows to fit beside a tall target rather than sit on it.
+const EDGE = 16;
+const CARD_GAP = 14;
+const FULL_W = 512;
+const MIN_W = 300;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
 
 const waitForElement = (selector, timeout = 6000) =>
   new Promise((resolve) => {
@@ -58,11 +67,78 @@ export default function DemoChapterRunner() {
   const [uiState, setUiState] = useState('narrate'); // preparing | narrate | waiting | success | done
   const [dynamicBody, setDynamicBody] = useState(null);
   const [spotlight, setSpotlight] = useState(false);
-  const [place, setPlace] = useState('bottom'); // top | bottom | center — kept opposite the highlight
+  const [pos, setPos] = useState(null); // {x,y} viewport px; null until first placement
+  const [dragging, setDragging] = useState(false);
   const [collectSeen, setCollectSeen] = useState([]);
 
   const driverRef = useRef(null);
   const runIdRef = useRef(0);
+  const cardRef = useRef(null);
+  const targetRef = useRef(null); // element currently spotlighted (null = centre the card)
+  const movedRef = useRef(false); // viewer dragged the card, so stop auto-placing it
+  const dragRef = useRef(null);
+
+  // Park the card clear of the spotlight. Below and above are preferred because the
+  // card reads best at full width; when the target is too tall for either (the
+  // ICD-10 block with its results dropdown open, the expanded voice panel) we move
+  // to whichever side has room and narrow the card to fit that gap.
+  const placeCard = useCallback((el) => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const fullW = Math.min(FULL_W, vw - 2 * EDGE);
+    const ch = cardRef.current?.offsetHeight || 340;
+
+    const settle = (x, y, w) =>
+      setPos({
+        x: clamp(x, EDGE, vw - w - EDGE),
+        y: clamp(y, EDGE, vh - ch - EDGE),
+        w,
+      });
+
+    if (!el || !document.body.contains(el)) {
+      settle((vw - fullW) / 2, (vh - ch) / 2, fullW);
+      return;
+    }
+
+    const r = el.getBoundingClientRect();
+    const centeredX = (w) => r.left + r.width / 2 - w / 2;
+    const centeredY = r.top + r.height / 2 - ch / 2;
+
+    const below = vh - r.bottom - CARD_GAP - EDGE;
+    const above = r.top - CARD_GAP - EDGE;
+    const right = vw - r.right - CARD_GAP - EDGE;
+    const left = r.left - CARD_GAP - EDGE;
+
+    if (below >= ch) settle(centeredX(fullW), r.bottom + CARD_GAP, fullW);
+    else if (above >= ch) settle(centeredX(fullW), r.top - CARD_GAP - ch, fullW);
+    else if (right >= MIN_W) {
+      const w = Math.min(fullW, right);
+      settle(r.right + CARD_GAP, centeredY, w);
+    } else if (left >= MIN_W) {
+      const w = Math.min(fullW, left);
+      settle(r.left - CARD_GAP - w, centeredY, w);
+    } else if (below >= above) settle(centeredX(fullW), r.bottom + CARD_GAP, fullW);
+    else settle(centeredX(fullW), r.top - CARD_GAP - ch, fullW);
+  }, []);
+
+  // A dragged card keeps its spot, but must still survive a window resize.
+  const clampIntoView = useCallback(() => {
+    setPos((p) => {
+      if (!p) return p;
+      const cw = cardRef.current?.offsetWidth || 0;
+      const ch = cardRef.current?.offsetHeight || 0;
+      return {
+        ...p,
+        x: clamp(p.x, EDGE, window.innerWidth - cw - EDGE),
+        y: clamp(p.y, EDGE, window.innerHeight - ch - EDGE),
+      };
+    });
+  }, []);
+
+  const reflow = useCallback(() => {
+    if (movedRef.current) clampIntoView();
+    else placeCard(targetRef.current);
+  }, [clampIntoView, placeCard]);
 
   const teardownDriver = () => {
     try {
@@ -91,9 +167,13 @@ export default function DemoChapterRunner() {
     return driverRef.current;
   };
 
-  // Reset to the first beat whenever a chapter (re)starts.
+  // Reset to the first beat whenever a chapter (re)starts. A dragged position is
+  // kept for the whole chapter, then forgotten when the next one begins.
   useEffect(() => {
-    if (active) setBeatIndex(0);
+    if (active) {
+      setBeatIndex(0);
+      movedRef.current = false;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, activeChapterId]);
 
@@ -164,18 +244,16 @@ export default function DemoChapterRunner() {
         if (el) {
           ensureDriver().highlight({ element: beat.element });
           setSpotlight(true);
-          // Park the card opposite the highlighted element so it never covers it.
-          const rect = el.getBoundingClientRect();
-          const center = rect.top + rect.height / 2;
-          setPlace(center < window.innerHeight / 2 ? 'bottom' : 'top');
+          targetRef.current = el;
         } else {
           teardownDriver();
-          setPlace('center');
+          targetRef.current = null;
         }
       } else {
         teardownDriver();
-        setPlace('center');
+        targetRef.current = null;
       }
+      reflow();
 
       // 4) Interactive gate, or narrated.
       const interactive = !fallback && (beat.gate || beat.collect);
@@ -215,6 +293,57 @@ export default function DemoChapterRunner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, activeChapterId, beatIndex]);
 
+  // The stage keeps moving after the spotlight lands: the ICD-10 results dropdown
+  // opens, the voice preview panel expands, the card itself grows when a "do this"
+  // or success block appears. Re-place on any of that, and on resize/scroll.
+  useEffect(() => {
+    if (!active) return undefined;
+
+    const ro = new ResizeObserver(reflow);
+    if (cardRef.current) ro.observe(cardRef.current);
+    if (targetRef.current) ro.observe(targetRef.current);
+
+    const timers = [window.setTimeout(reflow, 350), window.setTimeout(reflow, 900)];
+    window.addEventListener('resize', reflow);
+    window.addEventListener('scroll', reflow, true);
+
+    return () => {
+      ro.disconnect();
+      timers.forEach(window.clearTimeout);
+      window.removeEventListener('resize', reflow);
+      window.removeEventListener('scroll', reflow, true);
+    };
+  }, [active, activeChapterId, beatIndex, uiState, reflow]);
+
+  // ---- Dragging the card by its header ----
+  const onDragStart = (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    movedRef.current = true;
+    setDragging(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const onDragMove = (e) => {
+    if (!dragRef.current) return;
+    const cw = cardRef.current?.offsetWidth || 0;
+    const ch = cardRef.current?.offsetHeight || 0;
+    setPos((p) => ({
+      ...p,
+      x: clamp(e.clientX - dragRef.current.dx, EDGE, window.innerWidth - cw - EDGE),
+      y: clamp(e.clientY - dragRef.current.dy, EDGE, window.innerHeight - ch - EDGE),
+    }));
+  };
+
+  const onDragEnd = (e) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+  };
+
   if (!active && uiState !== 'done') return null;
   if (!chapter) return null;
 
@@ -247,7 +376,7 @@ export default function DemoChapterRunner() {
             <h3 className="text-lg font-bold text-slate-900">Chapter complete</h3>
           </div>
           <p className="mb-5 text-sm text-slate-600">
-            Nice — you finished <span className="font-semibold text-slate-800">{chapter.title}</span>.
+            Nice work. You finished <span className="font-semibold text-slate-800">{chapter.title}</span>.
           </p>
           <div className="flex flex-col gap-2">
             {upNext ? (
@@ -260,7 +389,7 @@ export default function DemoChapterRunner() {
               </button>
             ) : (
               <p className="rounded-xl bg-emerald-50 px-4 py-2.5 text-center text-sm font-medium text-emerald-700">
-                That's the last chapter — you've seen the whole product.
+                That's the last chapter. You've seen the whole product.
               </p>
             )}
             <button
@@ -280,35 +409,49 @@ export default function DemoChapterRunner() {
 
   // ---- The persistent coach card ----
   const Z_CARD = 2147483000;
-  const posClass =
-    place === 'center'
-      ? 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
-      : place === 'top'
-        ? 'top-24 left-1/2 -translate-x-1/2'
-        : 'bottom-6 left-1/2 -translate-x-1/2';
 
   const card = (
     <>
-      {(!spotlight || place === 'center') && (
-        <div style={{ zIndex: Z_CARD - 1000 }} className="fixed inset-0 bg-slate-900/45" />
-      )}
+      {!spotlight && <div style={{ zIndex: Z_CARD - 1000 }} className="fixed inset-0 bg-slate-900/45" />}
       <div
-        style={{ zIndex: Z_CARD }}
-        className={`da-demo-card fixed w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl ${posClass}`}
+        ref={cardRef}
+        style={{
+          zIndex: Z_CARD,
+          left: pos ? `${pos.x}px` : '50%',
+          top: pos ? `${pos.y}px` : '50%',
+          width: pos ? `${pos.w}px` : undefined,
+          transform: pos ? 'none' : 'translate(-50%, -50%)',
+          transition: dragging ? 'none' : 'left 180ms ease, top 180ms ease, width 180ms ease',
+        }}
+        className="da-demo-card fixed w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
       >
-        {/* header */}
-        <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-600">
-            <chapter.icon className="h-4 w-4" />
-            {chapter.title}
+        {/* header — also the drag handle */}
+        <div
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+          title="Drag to move this panel"
+          className={`mb-2 flex touch-none select-none items-center justify-between ${
+            dragging ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-600">
+            <chapter.icon className="h-4 w-4 flex-shrink-0" />
+            <span className="truncate">{chapter.title}</span>
           </div>
-          <button
-            onClick={exitToHub}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Back to demo menu"
-          >
-            <X className="h-3.5 w-3.5" /> Menu
-          </button>
+          <div className="flex flex-shrink-0 items-center gap-1">
+            <span className="hidden items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-slate-400 sm:inline-flex">
+              <GripHorizontal className="h-3.5 w-3.5" /> Drag to move
+            </span>
+            <button
+              onClick={exitToHub}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              aria-label="Back to demo menu"
+            >
+              <X className="h-3.5 w-3.5" /> Menu
+            </button>
+          </div>
         </div>
 
         {/* progress dots */}

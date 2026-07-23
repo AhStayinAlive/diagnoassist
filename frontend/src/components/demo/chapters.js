@@ -37,28 +37,28 @@ export const chapters = [
     id: 'voice',
     icon: Mic,
     title: 'Dictate a note by voice',
-    blurb: 'Speak — and watch it become a structured note.',
+    blurb: 'Speak, and watch it become a structured note.',
     interactive: true,
     beats: [
       {
         key: 'voice-intro',
         element: '[data-tour="voice-documentation"]',
         title: `Meet ${DEMO_PATIENT}`,
-        body: `He's here for a ${DEMO_COMPLAINT}. Every visit begins with documentation — but here, you can just talk instead of type.`,
+        body: `He's here for a ${DEMO_COMPLAINT}. Every visit begins with documentation. Here, you can just talk instead of type.`,
         prep: gotoSoap(null),
       },
       {
         key: 'voice-do',
         element: '[data-tour="voice-documentation"]',
         title: 'Try it yourself',
-        body: 'Your browser does the speech-to-text live and keyless — nothing is uploaded.',
+        body: 'Your browser does the speech-to-text live and keyless, so nothing is uploaded. You can even speak in Filipino. Try it.',
         prep: async () => {
           emitDemo(DEMO_EVENTS.EXPAND_VOICE);
           await new Promise((r) => setTimeout(r, 250));
         },
         doThis: 'Press the mic and say a sentence (e.g. "persistent cough and fever for three days"), stop, then press "Apply to SOAP Sections." No microphone? Press "Demo" instead.',
         gate: DEMO_EVENTS.VOICE_APPLIED,
-        success: 'Your words just became a structured SOAP note — no typing.',
+        success: 'Your words just became a structured SOAP note, with no typing.',
       },
     ],
   },
@@ -68,12 +68,15 @@ export const chapters = [
     title: 'Ask the AI assistant',
     blurb: 'A second-pass differential, on demand at the point of care.',
     interactive: false,
+    // The only chapter that wants the assistant panel on screen; every other
+    // transition closes it (see DemoContext) so it stops covering the workspace.
+    usesAssistant: true,
     beats: [
       {
         key: 'assistant-intro',
         element: '[data-demo="ai-panel"]',
         title: 'Insight on demand',
-        body: 'Open any time mid-visit, the assistant drafts clinical reasoning and a differential for you. In this demo its replies are a clearly-labelled sample, so it stays free to click.',
+        body: 'Open it any time mid-visit and the assistant drafts clinical reasoning and a differential for you. This demo runs without an AI key, so pick one of the sample questions above the chat box to see a full worked answer. Every reply is labelled as a sample.',
         prep: async (ctx) => {
           await gotoSoap('assessment')(ctx);
           emitDemo(DEMO_EVENTS.OPEN_ASSISTANT);
@@ -93,7 +96,7 @@ export const chapters = [
         key: 'icd10-intro',
         element: '[data-tour="icd10-coding"]',
         title: 'Real diagnosis coding',
-        body: 'Diagnoses here are coded against a real, bundled ICD-10 database — the same standard clinics bill with. This search is genuinely live.',
+        body: 'Diagnoses here are coded against a real, bundled ICD-10 database, the same standard clinics bill with. This search is genuinely live.',
         prep: gotoSoap('assessment'),
       },
       {
@@ -104,13 +107,13 @@ export const chapters = [
         doThis: 'In the "Primary Diagnosis" box, type a word like "bronchitis" or "cough", then click one of the results.',
         gate: DEMO_EVENTS.ICD10_SELECTED,
         success: 'You just coded a diagnosis against a real ICD-10 database.',
-        preparingText: 'Waking up the demo server — the free tier sleeps, so the first search can take ~30 seconds. Hang tight…',
+        preparingText: 'Waking up the demo server. The free tier sleeps, so the first search can take about 30 seconds. Hang tight.',
         prepare: async ({ pingBackend }) => {
           const awake = await pingBackend(40000);
           if (!awake) {
             return {
               fallback: true,
-              body: 'The demo server is still waking up. In a live session, this box searches thousands of real ICD-10 codes as you type and attaches the one you pick — no keys, no mock data. Let\'s keep going.',
+              body: 'The demo server is still waking up. In a live session, this box searches thousands of real ICD-10 codes as you type and attaches the one you pick. No keys, no mock data. Let\'s keep going.',
             };
           }
           return {};
@@ -138,14 +141,14 @@ export const chapters = [
     id: 'soap',
     icon: FileText,
     title: 'Tour the SOAP note',
-    blurb: 'Click through S · O · A · P — the FHIR-aligned structure.',
+    blurb: 'Click through S · O · A · P, the FHIR-aligned structure.',
     interactive: true,
     beats: [
       {
         key: 'soap-intro',
         element: '[data-tour="soap-navigation"]',
         title: 'A structured record',
-        body: 'Every note is Subjective, Objective, Assessment, Plan — aligned to the HL7 FHIR R4 standard so records stay interoperable between systems.',
+        body: 'Every note is Subjective, Objective, Assessment, Plan. It follows the HL7 FHIR R4 standard, so records stay interoperable between systems.',
         prep: gotoSoap('subjective'),
       },
       {
@@ -153,12 +156,12 @@ export const chapters = [
         element: '[data-tour="soap-navigation"]',
         title: 'Walk the four sections',
         body: 'Each section holds a different part of the visit.',
-        doThis: 'Click each tab in turn — Subjective, Objective, Assessment, then Plan.',
+        doThis: 'Click each tab in turn: Subjective, Objective, Assessment, then Plan.',
         collect: {
           event: DEMO_EVENTS.SOAP_VISITED,
           need: ['subjective', 'objective', 'assessment', 'plan'],
         },
-        success: 'That\'s the whole structured note — every part of the visit in one record.',
+        success: 'That\'s the whole structured note. Every part of the visit, in one record.',
       },
     ],
   },
@@ -173,7 +176,7 @@ export const chapters = [
         key: 'journey-dashboard',
         element: '[data-tour="dashboard"]',
         title: 'Start at the dashboard',
-        body: 'This is the clinician\'s home — real patients and active work, already loaded.',
+        body: 'This is the clinician\'s home. Real patients and active work, already loaded.',
         prep: async ({ navigate, waitForElement }) => {
           navigate('/');
           await waitForElement('[data-tour="dashboard"]', 6000);
@@ -189,7 +192,7 @@ export const chapters = [
         key: 'journey-lifecycle',
         element: LIFECYCLE_ANCHOR,
         title: 'One connected record',
-        body: 'Intake → assessment → physical exam → diagnosis → labs → treatment — all in a single encounter, not scattered across screens.',
+        body: 'Intake → assessment → physical exam → diagnosis → labs → treatment, all in a single encounter, not scattered across screens.',
         prep: gotoSoap(null),
       },
       {
@@ -205,7 +208,7 @@ export const chapters = [
       {
         key: 'journey-close',
         title: 'That\'s the full journey',
-        body: 'Speech-to-note, a real ICD-10 database, an on-demand AI assistant, and a FHIR-aligned record — one continuous workflow, built end to end.',
+        body: 'Speech-to-note, a real ICD-10 database, an on-demand AI assistant, and a FHIR-aligned record. One continuous workflow, built end to end.',
       },
     ],
   },

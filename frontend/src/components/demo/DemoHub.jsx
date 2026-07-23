@@ -37,7 +37,7 @@ export default function DemoHub() {
           </div>
           <h2 className="text-xl font-bold">See DiagnoAssist in a few minutes</h2>
           <p className="mt-1 text-sm text-white/90">
-            Meet <span className="font-semibold">{DEMO_PATIENT}</span> — here for a {DEMO_COMPLAINT}.
+            Meet <span className="font-semibold">{DEMO_PATIENT}</span>, here for a {DEMO_COMPLAINT}.
             Walk his whole visit, or jump straight to any part. Most chapters let you try it yourself.
           </p>
         </div>

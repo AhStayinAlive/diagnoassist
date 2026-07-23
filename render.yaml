@@ -1,13 +1,13 @@
 # Render Blueprint for the DiagnoAssist demo backend.
 # Deploy: Render Dashboard -> New -> Blueprint -> connect AhStayinAlive/diagnoassist
-# on branch integration/deployable-demo. Set GEMINI_API_KEY in the dashboard to
+# on branch main. Set GEMINI_API_KEY in the dashboard to
 # enable live AI (leave unset to run free sample-only).
 services:
   - type: web
     name: diagnoassist-api
     runtime: python
     plan: free
-    branch: integration/deployable-demo
+    branch: main
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health

@@ -1,7 +1,7 @@
 # Deploying the DiagnoAssist demo
 
 Two services: **backend → Render**, **frontend → Vercel**. Both free-tier, both
-deploy straight from this repo. Branch: `integration/deployable-demo`.
+deploy straight from this repo. Branch: `main`.
 
 The app is designed to run **free by default** (sample AI mode). Adding a Gemini
 key upgrades the AI to live, rate-limited — see step 4.
@@ -12,7 +12,7 @@ key upgrades the AI to live, rate-limited — see step 4.
 
 1. https://dashboard.render.com → **New → Blueprint**.
 2. Connect GitHub, pick **AhStayinAlive/diagnoassist**, branch
-   `integration/deployable-demo`. Render reads `render.yaml`.
+   `main`. Render reads `render.yaml`.
 3. It creates a web service `diagnoassist-api`. Leave `GEMINI_API_KEY` and
    `CORS_ORIGINS` blank for now → **Apply**.
 4. Wait for the build; note the URL, e.g. `https://diagnoassist-api.onrender.com`.

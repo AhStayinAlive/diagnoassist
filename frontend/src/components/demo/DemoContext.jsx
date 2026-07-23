@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { onDemo } from './demoEvents';
+import { onDemo, emitDemo, DEMO_EVENTS } from './demoEvents';
+import { getChapter } from './chapters';
 
 // State machine for the guided demo:
 //   phase 'idle'    -> nothing showing (product fully usable / "explore on my own")
@@ -35,24 +36,33 @@ export const DemoProvider = ({ children }) => {
   const [activeChapterId, setActiveChapterId] = useState(null);
   const [completed, setCompleted] = useState(readCompleted);
 
+  // The AI assistant panel is a large bottom-right overlay. Only its own chapter
+  // wants it open; anywhere else it covers the thing being demonstrated, so every
+  // transition that is not "into the assistant chapter" closes it.
+  const closeAssistant = () => emitDemo(DEMO_EVENTS.CLOSE_ASSISTANT);
+
   const openHub = useCallback(() => {
     localStorage.setItem(SEEN_KEY, 'true');
+    closeAssistant();
     setActiveChapterId(null);
     setPhase('hub');
   }, []);
 
   const closeHub = useCallback(() => {
     localStorage.setItem(SEEN_KEY, 'true');
+    closeAssistant();
     setPhase('idle');
     setActiveChapterId(null);
   }, []);
 
   const startChapter = useCallback((id) => {
+    if (!getChapter(id)?.usesAssistant) closeAssistant();
     setActiveChapterId(id);
     setPhase('chapter');
   }, []);
 
   const exitToHub = useCallback(() => {
+    closeAssistant();
     setActiveChapterId(null);
     setPhase('hub');
   }, []);

@@ -12,6 +12,7 @@ export const DEMO_EVENTS = {
   EXPAND_VOICE: 'expandVoice',         // ask the voice widget to expand + prefer live browser STT
   COLLAPSE_VOICE: 'collapseVoice',     // demo left the voice chapter
   OPEN_ASSISTANT: 'openAssistant',     // ask the AI assistant panel to open
+  CLOSE_ASSISTANT: 'closeAssistant',   // ask it to close again (it is not the focus any more)
   OPEN_HUB: 'openHub',                 // open the demo hub (from anywhere, incl. the banner)
 };
 
