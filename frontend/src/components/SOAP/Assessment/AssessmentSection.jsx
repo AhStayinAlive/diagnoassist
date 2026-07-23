@@ -326,8 +326,46 @@ const handleSecondaryDiagnosisSelect = (code) => {
           </button>
         </div>
       </div>
+      <div
+        data-tour="ranked-differential"
+        className="mb-6 rounded-2xl border border-purple-200 bg-gradient-to-br from-purple-50 via-white to-blue-50 p-6 shadow-lg"
+      >
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center text-lg font-semibold text-gray-900">
+              <Brain className="mr-2 h-5 w-5 text-purple-600" />
+              AI-ranked differential
+            </h3>
+            <p className="mt-1 text-sm text-gray-600">Preview ranking based on this encounter’s documented findings.</p>
+          </div>
+          <span className="rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-700">Safe preview</span>
+        </div>
+        <div className="space-y-3">
+          {[
+            { name: 'Acute bronchitis', code: 'J20.9', score: 68, evidence: 'Productive cough, fever, rhonchi; chest X-ray without infiltrate' },
+            { name: 'Community-acquired pneumonia', code: 'J18.9', score: 21, evidence: 'Fever and productive cough, but imaging is reassuring' },
+            { name: 'Viral upper respiratory infection', code: 'J06.9', score: 11, evidence: 'Compatible symptoms with less support from lower-airway findings' }
+          ].map((candidate, index) => (
+            <div key={candidate.code} className="rounded-xl border border-white bg-white/90 p-4 shadow-sm">
+              <div className="flex items-center gap-4">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-100 font-bold text-purple-700">{index + 1}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-gray-900">{candidate.name} <span className="font-normal text-gray-500">· {candidate.code}</span></p>
+                    <span className="text-lg font-bold text-purple-700">{candidate.score}%</span>
+                  </div>
+                  <div className="my-2 h-2 overflow-hidden rounded-full bg-gray-100">
+                    <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-blue-500" style={{ width: `${candidate.score}%` }} />
+                  </div>
+                  <p className="text-xs text-gray-600">{candidate.evidence}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
 {/* Combined Primary, Secondary & Differential Diagnoses */}
-<div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
+<div data-tour="icd10-coding" className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
   <div className="flex items-center justify-between mb-6">
     <div>
       <h3 className="text-lg font-semibold text-gray-900 flex items-center">

@@ -18,7 +18,8 @@ const AIAssistant = ({
   currentSection,
   onInsightApply,
   className = "",
-  encounterId // Add encounterId to track chat per encounter
+  encounterId, // Add encounterId to track chat per encounter
+  dataTour
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -564,6 +565,7 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
       {/* Floating AI Assistant Button */}
       {!isOpen && (
         <button
+          data-tour={dataTour}
           onClick={() => setIsOpen(true)}
           className={`fixed bottom-6 right-6 p-4 bg-gradient-to-br from-blue-600 via-purple-600 to-pink-600 text-white rounded-full shadow-lg hover:shadow-2xl transform hover:scale-110 transition-all duration-300 z-40 group ${className}`}
           title="AI Clinical Assistant"

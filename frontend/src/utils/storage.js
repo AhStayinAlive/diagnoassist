@@ -134,14 +134,59 @@ export const StorageManager = {
     return false;
   },
 
-  // Initialize with sample data if empty
+  // Initialize and repair the deterministic employer-demo record.
   initializeWithSampleData: () => {
-    const hasData = StorageManager.getPatients().length > 0;
-    if (!hasData) {
-      const sampleData = generateSampleData();
-      StorageManager.savePatients(sampleData.patients);
-      StorageManager.saveEpisodes(sampleData.episodes);
-      StorageManager.saveEncounters(sampleData.encounters);
+    const sampleData = generateSampleData();
+    const patients = StorageManager.getPatients();
+    const episodes = StorageManager.getEpisodes();
+    const encounters = StorageManager.getEncounters();
+    let patientsChanged = false;
+    let episodesChanged = false;
+    let encountersChanged = false;
+
+    sampleData.patients.forEach((patient) => {
+      if (!patients.some((existing) => existing.id === patient.id)) {
+        patients.push(patient);
+        patientsChanged = true;
+      }
+    });
+
+    sampleData.episodes.forEach((episode) => {
+      if (!episodes.some((existing) => existing.id === episode.id)) {
+        episodes.push(episode);
+        episodesChanged = true;
+      }
+    });
+
+    sampleData.encounters.forEach((encounter) => {
+      const existingIndex = encounters.findIndex((existing) => existing.id === encounter.id);
+      if (existingIndex === -1) {
+        encounters.push(encounter);
+        encountersChanged = true;
+      } else if (encounter.id === 'ENC001' && encounters[existingIndex].status === 'signed') {
+        encounters[existingIndex] = {
+          ...encounters[existingIndex],
+          status: 'in-progress',
+          date: new Date().toISOString(),
+          signedAt: null,
+          signedBy: null
+        };
+        encountersChanged = true;
+      }
+    });
+
+    if (patientsChanged) StorageManager.savePatients(patients);
+    if (episodesChanged) StorageManager.saveEpisodes(episodes);
+    if (encountersChanged) StorageManager.saveEncounters(encounters);
+
+    if (!localStorage.getItem('doctor_profile')) {
+      localStorage.setItem('doctor_profile', JSON.stringify({
+        name: 'Dr. Sarah Chen',
+        email: 'sarah.chen@diagnoassist.demo',
+        specialty: 'Internal Medicine',
+        hospital: 'DiagnoAssist Demo Clinic',
+        yearsOfExperience: 12
+      }));
     }
   }
 };
@@ -269,8 +314,8 @@ const generateSampleData = () => {
       episodeId: 'E001',
       patientId: 'P001',
       type: 'initial',
-      date: '2024-12-15T10:00:00Z',
-      status: 'signed',
+      date: new Date().toISOString(),
+      status: 'in-progress',
       provider: {
         id: 'DR001',
         name: 'Dr. Smith',
@@ -347,6 +392,7 @@ const generateSampleData = () => {
               diagnosis: 'Acute bronchitis',
               icd10: 'J20.9',
               probability: 'high',
+              probabilityScore: 68,
               supportingEvidence: ['Productive cough', 'Fever', 'Rhonchi on exam'],
               contradictingEvidence: ['Normal chest X-ray']
             },
@@ -354,7 +400,8 @@ const generateSampleData = () => {
               id: 'D002',
               diagnosis: 'Community-acquired pneumonia',
               icd10: 'J18.9',
-              probability: 'low',
+              probability: 'medium',
+              probabilityScore: 21,
               supportingEvidence: ['Fever', 'Productive cough'],
               contradictingEvidence: ['Normal chest X-ray', 'O2 sat 94%']
             }
@@ -414,8 +461,8 @@ const generateSampleData = () => {
       },
       documents: [],
       amendments: [],
-      signedAt: '2024-12-15T16:00:00Z',
-      signedBy: 'Dr. Smith'
+      signedAt: null,
+      signedBy: null
     }
   ];
 
