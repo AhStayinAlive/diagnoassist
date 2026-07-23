@@ -5,6 +5,7 @@ import {
   ChevronRight, AlertCircle, Clock, ChevronDown, ChevronUp,
   Activity, CheckCircle
 } from 'lucide-react';
+import { API_BASE_URL, getAiMode } from '../../../config';
 
 const UnifiedVoiceInput = ({ 
   // encounter,  // Not used currently
@@ -81,13 +82,14 @@ const UnifiedVoiceInput = ({
           setIsProcessing(true)
 
           try {
-            const response = await fetch('http://localhost:8000/transcribe', {
+            const response = await fetch(`${API_BASE_URL}/transcribe`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify({
-                audio_data: base64Audio
+                audio_data: base64Audio,
+                mode: getAiMode()
               })
             });
 

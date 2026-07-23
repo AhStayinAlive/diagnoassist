@@ -1,0 +1,22 @@
+# Render Blueprint for the DiagnoAssist demo backend.
+# Deploy: Render Dashboard -> New -> Blueprint -> connect AhStayinAlive/diagnoassist
+# on branch integration/deployable-demo. Set GEMINI_API_KEY in the dashboard to
+# enable live AI (leave unset to run free sample-only).
+services:
+  - type: web
+    name: diagnoassist-api
+    runtime: python
+    plan: free
+    branch: integration/deployable-demo
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: AI_DAILY_CAP
+        value: "50"
+      - key: CORS_ORIGINS
+        sync: false   # set to your Vercel URL after the frontend deploys
+      - key: GEMINI_API_KEY
+        sync: false   # optional; unset => free sample mode

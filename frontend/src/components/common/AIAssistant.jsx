@@ -6,6 +6,7 @@ import {
   Paperclip, File, Image as ImageIcon, Copy, GripVertical
 } from 'lucide-react';
 import '../SOAP/animations.css';
+import { API_BASE_URL, getAiMode } from '../../config';
 
 // Global chat history stored in memory (not localStorage for prototype)
 // Store history per encounter
@@ -366,12 +367,12 @@ const AIAssistant = ({
   const generateIntelligentResponse = async (message) => {
 
     try {
-      const response = await fetch('http://localhost:8000/chat', {
+      const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({message: message, message_history: messages})
+        body: JSON.stringify({message: message, message_history: messages, mode: getAiMode()})
       });
 
       if (!response.ok) {
