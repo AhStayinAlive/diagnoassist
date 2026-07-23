@@ -10,6 +10,7 @@ import UnifiedVoiceInput from './UnifiedVoice/UnifiedVoiceInput';
 import AutoSaveIndicator from '../common/AutoSaveIndicator';
 import AIAssistant from '../common/AIAssistant';
 import useKeyboardShortcuts from '../../hooks/useKeyboardShortcuts';
+import { emitDemo, DEMO_EVENTS } from '../demo/demoEvents';
 import './animations.css';
 import { 
   ChevronLeft, ChevronRight, MessageSquare, Stethoscope, 
@@ -290,7 +291,11 @@ const SOAPContainer = ({ encounter, episode, patient, onUpdate, onSave, onSign, 
               return (
                 <button
                   key={section.id}
-                  onClick={() => navigateToSection(section.id)}
+                  data-demo={`soap-tab-${section.id}`}
+                  onClick={() => {
+                    navigateToSection(section.id);
+                    emitDemo(DEMO_EVENTS.SOAP_VISITED, section.id);
+                  }}
                   className={`
                     relative group flex items-center px-4 rounded-t-xl transition-all duration-300
                     ${isActive

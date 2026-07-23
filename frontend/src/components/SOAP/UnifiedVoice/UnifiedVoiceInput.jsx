@@ -6,6 +6,7 @@ import {
   Activity, CheckCircle
 } from 'lucide-react';
 import { API_BASE_URL, getAiMode } from '../../../config';
+import { emitDemo, onDemo, DEMO_EVENTS } from '../../demo/demoEvents';
 
 const UnifiedVoiceInput = ({ 
   // encounter,  // Not used currently
@@ -30,6 +31,23 @@ const UnifiedVoiceInput = ({
   const recordingTimerRef = useRef(null);
   const speechTranscriptRef = useRef('');
   const shouldProcessSpeechRef = useRef(false);
+  // When the guided demo drives the voice chapter, expand the widget and prefer the
+  // real, keyless browser speech-to-text so the viewer sees their own words appear.
+  const demoActiveRef = useRef(false);
+
+  useEffect(() => {
+    const offExpand = onDemo(DEMO_EVENTS.EXPAND_VOICE, () => {
+      demoActiveRef.current = true;
+      setIsExpanded(true);
+    });
+    const offCollapse = onDemo(DEMO_EVENTS.COLLAPSE_VOICE, () => {
+      demoActiveRef.current = false;
+    });
+    return () => {
+      offExpand();
+      offCollapse();
+    };
+  }, []);
 
   // Timer for recording duration
   useEffect(() => {
@@ -204,7 +222,9 @@ const UnifiedVoiceInput = ({
       setShowTranscript(true);
       setIsExpanded(true);
 
-      const shouldUseBackend = getAiMode() === 'live';
+      // In the guided demo, always try real browser dictation first (keyless, shows
+      // the viewer's own speech); otherwise honour the AI-mode toggle.
+      const shouldUseBackend = !demoActiveRef.current && getAiMode() === 'live';
       if (!shouldUseBackend && startBrowserRecognition()) return;
       await startBackendRecording();
     } catch (err) {
@@ -379,7 +399,8 @@ const UnifiedVoiceInput = ({
   const applyToSections = () => {
     if (processedData && onUpdateSections) {
       onUpdateSections(processedData);
-      
+      emitDemo(DEMO_EVENTS.VOICE_APPLIED);
+
       // Clear the processed data after applying
       setProcessedData(null);
       setTranscript('');

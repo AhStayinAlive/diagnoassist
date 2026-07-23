@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Search, Loader2, CheckCircle } from 'lucide-react';
 import { useICD10Search } from "../../../hooks/ICD10Search";
+import { emitDemo, DEMO_EVENTS } from '../../demo/demoEvents';
 
 export const ICD10Autocomplete = ({ 
   onSelect, 
@@ -31,37 +32,22 @@ export const ICD10Autocomplete = ({
     enabled: true
   });
 
-  // Debug logging
-  useEffect(() => {
-    console.log('ICD10Autocomplete state:', {
-      query,
-      results: results?.length || 0,
-      loading,
-      error,
-      displayValue,
-      isOpen
-    });
-  }, [query, results, loading, error, displayValue, isOpen]);
-
   // Handle controlled/uncontrolled input
   useEffect(() => {
     if (value !== undefined && value !== displayValue) {
-      console.log('Updating displayValue from prop:', value);
       setDisplayValue(value);
     }
   }, [value, displayValue]);
 
   useEffect(() => {
     if (initialValue && !value && !displayValue) {
-      console.log('Setting initial value:', initialValue);
       setDisplayValue(initialValue);
     }
   }, [initialValue, value, displayValue]);
 
   const handleInputChange = (e) => {
     const inputValue = e.target.value;
-    console.log('Input changed:', inputValue);
-    
+
     setDisplayValue(inputValue);
     setSelectedIndex(-1);
     
@@ -82,16 +68,15 @@ export const ICD10Autocomplete = ({
   };
 
   const handleSelect = (code) => {
-    console.log('Code selected:', code);
     const selectedValue = `${code.code} - ${code.description}`;
-    
+
     setDisplayValue(selectedValue);
     setIsOpen(false);
     setSelectedIndex(-1);
-    
-    // Don't update query after selection to avoid new search
-    // setQuery(selectedValue);
-    
+
+    // Signal the guided demo that a real ICD-10 code was coded.
+    emitDemo(DEMO_EVENTS.ICD10_SELECTED, code.code);
+
     // Call callbacks
     if (onChange) {
       onChange(selectedValue);

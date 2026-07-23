@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import '../SOAP/animations.css';
 import { API_BASE_URL, getAiMode } from '../../config';
+import { onDemo, DEMO_EVENTS } from '../demo/demoEvents';
 
 // Global chat history stored in memory (not localStorage for prototype)
 // Store history per encounter
@@ -51,6 +52,12 @@ const AIAssistant = ({
   const recognitionRef = useRef(null);
   const chatContainerRef = useRef(null);
   const previousEncounterIdRef = useRef(null);
+
+  // Let the guided demo open the assistant panel for its "AI insight" chapter.
+  useEffect(() => onDemo(DEMO_EVENTS.OPEN_ASSISTANT, () => {
+    setIsOpen(true);
+    setIsMinimized(false);
+  }), []);
 
   const getContextualGreeting = useCallback(() => {
     const section = currentSection || 'general';
@@ -579,7 +586,8 @@ Allergic/Immunologic: Denies seasonal allergies, frequent infections`;
 
       {/* AI Assistant Panel */}
       {isOpen && (
-        <div 
+        <div
+          data-demo="ai-panel"
           className={`${getAssistantStyles()} ${getContentHeight()} transition-all duration-300 ${className} ${isResizing ? 'transition-none select-none' : ''} flex flex-col`}
           style={!isExpanded ? { width: `${customSize.width}px`, height: isMinimized ? '56px' : `${customSize.height}px` } : {}}
         >          {/* Enhanced Resize Handles with visual feedback */}

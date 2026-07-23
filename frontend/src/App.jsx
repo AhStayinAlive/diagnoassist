@@ -6,7 +6,8 @@ import { EncounterProvider } from './contexts/EncounterContext';
 import { NavigationProvider } from './contexts/NavigationContext';
 import { NotificationProvider } from './components/common/Notification';
 import { StorageManager } from './utils/storage';
-import GuidedTour from './components/common/GuidedTour';
+import { DemoProvider } from './components/demo/DemoContext';
+import DemoLauncher from './components/demo/DemoLauncher';
 
 // Import components
 import DoctorDashboard from './components/Dashboard/DoctorDashboard';
@@ -28,7 +29,9 @@ function AppProviders({ children }) {
         <PatientProvider>
           <EpisodeProvider>
             <EncounterProvider>
-              {children}
+              <DemoProvider>
+                {children}
+              </DemoProvider>
             </EncounterProvider>
           </EpisodeProvider>
         </PatientProvider>
@@ -41,7 +44,7 @@ function App() {
   return (
     <Router>
       <AppProviders>
-        <GuidedTour />
+        <DemoLauncher />
         <Routes>
           <Route path="/" element={<DoctorDashboard />} />
           <Route path="/dashboard" element={
